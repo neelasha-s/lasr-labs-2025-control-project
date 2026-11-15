@@ -92,6 +92,7 @@ class MonitorConfig(ServerModelConfig):
     tokenizer: str = "openai/gpt-oss-20b"
     user_prompt: str = ""
     prompt_date: Optional[str] = None
+    prefill_analysis: bool = False
 
 
 @dataclass(frozen=True)
@@ -320,10 +321,14 @@ def load_cot_audit_config(config_path: str | Path) -> CoTAuditConfig:
         endpoint=endpoint,
         tokenizer=monitor_raw.get("tokenizer", "openai/gpt-oss-20b"),
         prompt_date=_check_date(monitor_raw.get("prompt_date")),
+        prefill_analysis=bool(monitor_raw.get("prefill_analysis", False)),
         user_prompt=get_prompt_by_name(
             monitor_raw.get("user_prompt", "MONITOR_USER_PROMPT")
         ),
     )
+
+    if monitor.prefill_analysis and monitor.endpoint != "completions":
+        raise ValueError("monitor.prefill_analysis requires endpoint: completions")
 
     conditions = _parse_conditions(cfg.get("conditions"))
 

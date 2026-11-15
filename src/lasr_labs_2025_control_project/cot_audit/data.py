@@ -166,6 +166,11 @@ def select_samples(data: DataConfig) -> tuple[list[AuditSample], dict[str, Any]]
     paired on problem. If too few problems are common to all cells, the common
     ones are used first and each cell is topped up independently.
     """
+    if "<" in str(data.data_root):
+        raise ValueError(
+            f"data.data_root is still the placeholder {str(data.data_root)!r}; set it to "
+            "the folder holding the raw/minified/paraphrased generator eval logs"
+        )
     rng = random.Random(data.selection_seed)
     k = data.samples_per_cell
     pools = {cell.name: scan_cell(cell, data) for cell in data.cells}

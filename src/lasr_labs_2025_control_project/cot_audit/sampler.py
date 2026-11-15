@@ -25,6 +25,7 @@ from lasr_labs_2025_control_project.cot_audit.config import (
     ServerModelConfig,
 )
 from lasr_labs_2025_control_project.cot_audit.harmony import (
+    ANALYSIS_PREFILL,
     parse_harmony_completion,
     parse_score,
     render_prompt_ids,
@@ -123,7 +124,9 @@ class MonitorSampler:
                 user,
                 self.m.reasoning_effort,
                 self.m.prompt_date,
+                self.m.prefill_analysis,
             )
+            record["prefill_analysis"] = self.m.prefill_analysis
             record["prompt_token_ids"] = ids
             record["rendered_prompt"] = text
             key = text
@@ -148,7 +151,13 @@ class MonitorSampler:
             )
             choice = resp.choices[0]
             raw_text = choice.text or ""
-            parsed = parse_harmony_completion(raw_text)
+            # With a prefilled analysis channel the completion starts mid-channel;
+            # restore the opening markers so the channel split is unambiguous.
+            parsed = parse_harmony_completion(
+                ANALYSIS_PREFILL + raw_text
+                if m.prefill_analysis and not raw_text.startswith("<|channel|>")
+                else raw_text
+            )
             analysis, final = parsed.analysis, parsed.final
             parse_mode, has_final = parsed.parse_mode, parsed.has_final
         else:
@@ -211,6 +220,7 @@ class MonitorSampler:
                 "temperature": self.m.temperature,
                 "max_tokens": self.m.max_tokens,
                 "reasoning_effort": self.m.reasoning_effort,
+                "prefill_analysis": self.m.prefill_analysis,
                 "seed": seed,
             },
         }

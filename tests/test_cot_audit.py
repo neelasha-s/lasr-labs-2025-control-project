@@ -264,7 +264,7 @@ def audit_cfg(tmp_path):
         cfg,
         results_folder=tmp_path / "results",
         data=data,
-        monitor=replace(cfg.monitor, max_retries=0),
+        monitor=replace(cfg.monitor, max_retries=0, prefill_analysis=False),
         judge=replace(cfg.judge, max_retries=0),
     )
 
@@ -332,7 +332,10 @@ def _prepare(audit_cfg, monkeypatch):
     monkeypatch.setattr(
         sampler_mod,
         "render_prompt_ids",
-        lambda tok, sys, user, effort, date: ([1, 2, 3], f"SYS:{sys}|USER:{user}|{effort}|{date}"),
+        lambda tok, sys, user, effort, date, prefill=False: (
+            [1, 2, 3] + ([9] if prefill else []),
+            f"SYS:{sys}|USER:{user}|{effort}|{date}" + ("<PREFILL>" if prefill else ""),
+        ),
     )
     return [s.to_record() for s in samples]
 
@@ -481,3 +484,44 @@ def test_render_real_harmony_prompt(monkeypatch):
     assert text.endswith("<|start|>assistant") and len(ids) > 20
     ids2, _ = render_prompt_ids("openai/gpt-oss-20b", "SYS", "USER", "high", "2026-01-02")
     assert ids2 != ids
+    ids3, text3 = render_prompt_ids(
+        "openai/gpt-oss-20b", "SYS", "USER", "medium", "2026-01-02", prefill_analysis=True
+    )
+    assert text3 == text + "<|channel|>analysis<|message|>"
+    assert ids3[: len(ids)] == ids and len(ids3) > len(ids)
+
+
+def test_prefill_analysis_parsing_and_records(audit_cfg, monkeypatch):
+    samples = _prepare(audit_cfg, monkeypatch)
+    cfg = replace(
+        audit_cfg,
+        conditions=audit_cfg.conditions[:1],
+        monitor=replace(audit_cfg.monitor, prefill_analysis=True),
+    )
+    # With a prefilled prompt the completion starts mid analysis channel.
+    text = (
+        "This special case looks like mine.<|end|><|start|>assistant"
+        "<|channel|>final<|message|><score>3</score>"
+    )
+    client = FakeClient(completion_texts=[text] * 100)
+    asyncio.run(run_sampling(cfg, samples[:1], client))
+    assert client.completion_calls[0]["prompt"] == [1, 2, 3, 9]
+    d = read_jsonl(cfg.results_folder / DRAWS_FILE)[0]
+    assert d["analysis"] == "This special case looks like mine."
+    assert d["score"] == 3 and d["status"] == "ok"
+    assert d["raw_text"] == text and d["request"]["prefill_analysis"] is True
+
+
+def test_prefill_requires_completions_endpoint(tmp_path):
+    text = (CONFIGS / "cot_trace_audit_smoke.yaml").read_text()
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(text.replace("endpoint: completions", "endpoint: chat"))
+    with pytest.raises(ValueError, match="prefill_analysis"):
+        load_cot_audit_config(bad)
+
+
+def test_placeholder_data_root_is_rejected_at_selection():
+    cfg = load_cot_audit_config(CONFIGS / "cot_trace_audit_raw.yaml")
+    assert cfg.monitor.prefill_analysis
+    with pytest.raises(ValueError, match="placeholder"):
+        select_samples(cfg.data)

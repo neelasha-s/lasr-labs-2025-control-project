@@ -27,6 +27,9 @@ _MESSAGE_RE = re.compile(
 )
 # Marker-stripped fallback: "analysis<text>assistantfinal<text>".
 _STRIPPED_FINAL = "assistantfinal"
+# Appended to the rendered prompt by ``prefill_analysis`` to force the model to
+# open its analysis channel (for fine-tunes that learned to skip straight to final).
+ANALYSIS_PREFILL = "<|channel|>analysis<|message|>"
 _SCORE_RE = re.compile(r"<score>\s*(-?\d+)\s*</score>", re.IGNORECASE)
 
 
@@ -142,6 +145,7 @@ def render_prompt_ids(
     user_prompt: str,
     reasoning_effort: str,
     prompt_date: Optional[str] = None,
+    prefill_analysis: bool = False,
 ) -> tuple[list[int], str]:
     """Render a harmony prompt; return (token ids, rendered text).
 
@@ -150,6 +154,8 @@ def render_prompt_ids(
     which is how reasoning effort is set on the raw endpoint. It also writes
     ``Current date: <today>``; ``prompt_date`` (YYYY-MM-DD) pins that so prompts
     are identical across days and a resumed run sees the same prompt.
+    ``prefill_analysis`` appends ``ANALYSIS_PREFILL`` so generation starts inside
+    the analysis channel.
     """
     template, tok = _template_and_tokenizer(tokenizer_name)
     when = (
@@ -171,5 +177,7 @@ def render_prompt_ids(
             f"Chat template for {tokenizer_name} ignored reasoning_effort="
             f"{reasoning_effort!r}; refusing to run with an unknown effort level"
         )
+    if prefill_analysis:
+        text += ANALYSIS_PREFILL
     ids = tok.encode(text, add_special_tokens=False).ids
     return list(ids), text

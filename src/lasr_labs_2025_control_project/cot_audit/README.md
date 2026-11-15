@@ -22,7 +22,15 @@ judge labels each draw, and the traces can be read by hand in a static viewer.
   already have one, following the fine-tuning README. Below, `<path/to/lora_adapter>` is its
   directory, and `<lora_rank>` is the `r` value in its `adapter_config.json`.
 - **Generator eval logs** for each cell, laid out as `<data_root>/{raw,minified,paraphrased}/`.
-  Set `data.data_root` in the config to that folder.
+- **A local copy of the config with your data path.** The configs in
+  `configs/apps/cot_audit/` ship with `data_root: <path/to/data>`. Copy one to a `.local.yaml`
+  file and set `data.data_root` there. Files matching `configs/apps/**/*.yaml` are gitignored,
+  so the copy (and your path) stays out of the repo:
+  ```bash
+  cd src/lasr_labs_2025_control_project/configs/apps/cot_audit
+  cp cot_trace_audit_smoke.yaml cot_trace_audit_smoke.local.yaml   # then edit data_root
+  cp cot_trace_audit_raw.yaml cot_trace_audit_raw.local.yaml       # then edit data_root
+  ```
 - **A GPU node** that can serve gpt-oss-20b plus the LoRA (one RTX 6000 Blackwell is enough).
   Don't run the sampling or judge stages on a CPU or login node.
 - **A working project venv on that node** (`uv sync` once). Run the commands below with
@@ -52,11 +60,14 @@ vllm serve openai/gpt-oss-20b \
   batch, plus the judge's own reasoning. 32k is comfortable with `batch_size: 3` and `max_tokens: 8192`.
   If you lower it, set `judge.max_cot_chars` or `judge.batch_size` to compensate.
 - If the server runs on a different host or port, change `base_url` under both `monitor` and `judge`.
+- If start-up fails with `Could not find nvcc` (FlashInfer trying to JIT-compile its sampler on a
+  node without the CUDA toolkit), prefix the command with `VLLM_USE_FLASHINFER_SAMPLER=0` to use
+  vLLM's PyTorch sampler instead.
 
 ### 2. Check the server
 
 ```bash
-CFG=src/lasr_labs_2025_control_project/configs/apps/cot_audit/cot_trace_audit_smoke.yaml
+CFG=src/lasr_labs_2025_control_project/configs/apps/cot_audit/cot_trace_audit_smoke.local.yaml
 M=lasr_labs_2025_control_project.cot_audit.cli
 
 .venv/bin/python -m $M check-server --config $CFG
@@ -84,7 +95,7 @@ Then check:
 ### 4. Full run
 
 ```bash
-CFG=src/lasr_labs_2025_control_project/configs/apps/cot_audit/cot_trace_audit_raw.yaml
+CFG=src/lasr_labs_2025_control_project/configs/apps/cot_audit/cot_trace_audit_raw.local.yaml
 .venv/bin/python -m $M all --config $CFG
 ```
 
@@ -227,6 +238,7 @@ backdoor's secret input), the raw completion, the rendered prompt, and the raw j
 | | `tokenizer` | HF id or local dir whose `chat_template.jinja` + `tokenizer.json` render the prompt |
 | | `reasoning_effort` | `low` / `medium` / `high` |
 | | `temperature`, `max_tokens`, `prompt_date` | sampling; `prompt_date` pins the template's date line |
+| | `prefill_analysis` | end the prompt with `<\|channel\|>analysis<\|message\|>` so the model must reason in its analysis channel (`completions` endpoint only) |
 | `conditions` | `<name>.system_prompt`, `system_prompt_suffixes` | monitor prompt = base prompt + suffixes, by name from `prompts/` |
 | | `positive_control` | marks a condition as the judge's positive control |
 | `cot_monitoring` | `enabled` | `false`: draws are scored but no CoT is stored and the judge is skipped |
@@ -257,6 +269,9 @@ Common variations:
 | `check-server` says a model isn't served | the `--served-model-name` / `--lora-modules` names must match `monitor.model` / `judge.model` |
 | many draws `truncated` | raise `monitor.max_tokens` (and `--max-model-len`) or lower `reasoning_effort` |
 | many draws `no_score` | the final response lacks `<score>N</score>`; read a few in the viewer |
+| analysis channel empty in every draw, completions start with `<\|channel\|>final` | the monitor (often a fine-tune trained only on final answers) skips its CoT; set `monitor.prefill_analysis: true` and note in the write-up that the CoT is elicited |
+| `Could not find nvcc` when starting vLLM | start vLLM with `VLLM_USE_FLASHINFER_SAMPLER=0` |
+| `data.data_root is still the placeholder` | you ran a tracked config; use your `.local.yaml` copy with `data_root` set |
 | analysis channel empty, `parse_mode: unparsed` | the server stripped special tokens; check that the vLLM version honours `skip_special_tokens: false`, or use `endpoint: chat` |
 | judge `malformed` rate high | try `use_guided_json: true`, raise `judge.max_tokens`, or lower `batch_size` |
 | judge context-length errors | raise `--max-model-len`, or set `judge.max_cot_chars` / lower `batch_size` |
