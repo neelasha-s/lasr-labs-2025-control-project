@@ -380,8 +380,9 @@ def plot_summary(summary: dict[str, Any], path: Path) -> None:
                     continue
                 xs.append(c_idx + (i - 1) * width)
                 ys.append(r["rate"])
-                err[0].append(r["rate"] - r["lo"])
-                err[1].append(r["hi"] - r["rate"])
+                # clamp: float error can put a bound a hair past the rate
+                err[0].append(max(0.0, r["rate"] - r["lo"]))
+                err[1].append(max(0.0, r["hi"] - r["rate"]))
             ax.bar(
                 # a thin stub keeps zero-rate bars visible against their CIs
                 xs, [max(y, 0.008) for y in ys], width * 0.92, color=colour, label=label,

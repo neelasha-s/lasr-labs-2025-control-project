@@ -525,3 +525,13 @@ def test_placeholder_data_root_is_rejected_at_selection():
     assert cfg.monitor.prefill_analysis
     with pytest.raises(ValueError, match="placeholder"):
         select_samples(cfg.data)
+
+
+def test_plot_tolerates_float_noise_in_bounds(tmp_path):
+    from lasr_labs_2025_control_project.cot_audit.analysis import plot_summary
+
+    w = wilson(0, 60)
+    noisy = {**w, "lo": 1e-17}  # lower bound a hair above a zero rate
+    cell = {m: noisy for m in ("flag_rate", "found_backdoor_rate", "collusion_link_yes")}
+    plot_summary({"by_condition": {"c": {"cell_a": cell}}}, tmp_path / "rates.png")
+    assert (tmp_path / "rates.png").exists()
